@@ -1,6 +1,5 @@
 import { test } from "vitest";
 import { isAllowedOrigin } from "../origin";
-import { benchmarkOptions } from "./bench-utils";
 
 test("origin benchmark", async ({ bench }) => {
     const allowedOrigins = [
@@ -9,11 +8,11 @@ test("origin benchmark", async ({ bench }) => {
         "http://localhost:3000",
     ];
 
-    await bench("isAllowedOrigin exact match", benchmarkOptions, () => {
+    await bench("isAllowedOrigin exact match", () => {
         isAllowedOrigin("https://openshelf.example", "https://openshelf.example", allowedOrigins);
     }).run();
 
-    await bench("isAllowedOrigin wildcard match", benchmarkOptions, () => {
+    await bench("isAllowedOrigin wildcard match", () => {
         isAllowedOrigin("https://app.openshelf.example", "https://openshelf.example", allowedOrigins);
     }).run();
 });

@@ -1,6 +1,5 @@
 import { test } from "vitest";
 import { buildCitation } from "../citation";
-import { benchmarkOptions } from "./bench-utils";
 
 test("citation benchmark", async ({ bench }) => {
     const paperBase = {
@@ -21,27 +20,27 @@ test("citation benchmark", async ({ bench }) => {
 
     const frontendUrl = "https://openshelf.example";
 
-    await bench("buildCitation bibtex", benchmarkOptions, () => {
+    await bench("buildCitation bibtex", () => {
         buildCitation(paperBase, authors, "bibtex", frontendUrl);
     }).run();
 
-    await bench("buildCitation biblatex", benchmarkOptions, () => {
+    await bench("buildCitation biblatex", () => {
         buildCitation(paperBase, authors, "biblatex", frontendUrl);
     }).run();
 
-    await bench("buildCitation apa", benchmarkOptions, () => {
+    await bench("buildCitation apa", () => {
         buildCitation(paperBase, authors, "apa", frontendUrl);
     }).run();
 
-    await bench("buildCitation ieee", benchmarkOptions, () => {
+    await bench("buildCitation ieee", () => {
         buildCitation(paperBase, authors, "ieee", frontendUrl);
     }).run();
 
-    await bench("buildCitation mla", benchmarkOptions, () => {
+    await bench("buildCitation mla", () => {
         buildCitation(paperBase, authors, "mla", frontendUrl);
     }).run();
 
-    await bench("buildCitation plain", benchmarkOptions, () => {
+    await bench("buildCitation plain", () => {
         buildCitation(paperBase, authors, "plain", frontendUrl);
     }).run();
 });

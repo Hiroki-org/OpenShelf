@@ -1,13 +1,12 @@
 import { test } from "vitest";
 import { buildBadgeSvg, estimateTextWidth } from "../badge";
-import { benchmarkOptions } from "./bench-utils";
 
 test("badge benchmark", async ({ bench }) => {
-    await bench("buildBadgeSvg", benchmarkOptions, () => {
+    await bench("buildBadgeSvg", () => {
         buildBadgeSvg("📄 OpenShelf", "Balance Boundary Explorer (2026)", "4c1");
     }).run();
 
-    await bench("estimateTextWidth", benchmarkOptions, () => {
+    await bench("estimateTextWidth", () => {
         estimateTextWidth("Balance Boundary Explorer (2026) 📄 OpenShelf 👍");
     }).run();
 });
