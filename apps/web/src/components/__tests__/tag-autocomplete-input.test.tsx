@@ -214,4 +214,68 @@ describe("TagAutocompleteInput", () => {
     expect(screen.getByText("機械学習")).toBeInTheDocument();
     expect(screen.getByText("深層学習")).toBeInTheDocument();
   });
+  it("wraps keyboard navigation and retains committed tags on selection", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(new Response(JSON.stringify({ tags: ["Math", "Machine Learning"] })));
+    const onChange = vi.fn();
+    render(<TagAutocompleteInput id="tags" value="AI, Ma" orgSlug="research" onChange={onChange} />);
+    await screen.findByRole("option", { name: "Math" });
+    expect(apiFetch).toHaveBeenCalledWith("/api/tags/suggest?q=Ma&orgSlug=research");
+    const input = screen.getByRole("textbox");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(input).toHaveAttribute("aria-activedescendant", "tags-suggestions-option-1");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(input).toHaveAttribute("aria-activedescendant", "tags-suggestions-option-0");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onChange).toHaveBeenCalledWith("AI, Math, ");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("selects by mouse without losing the input focus", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(new Response(JSON.stringify({ tags: ["Math"] })));
+    const onChange = vi.fn();
+    render(<TagAutocompleteInput id="tags" value="Ma" onChange={onChange} />);
+    const option = await screen.findByRole("option", { name: "Math" });
+    expect(fireEvent.mouseDown(option)).toBe(false);
+    fireEvent.click(option);
+    expect(onChange).toHaveBeenCalledWith("Math, ");
+  });
+
+  it.each(["http", "network", "malformed", "empty"])("clears suggestions after a %s response", async (failure) => {
+    vi.useFakeTimers();
+    vi.mocked(apiFetch).mockImplementation(async () => {
+      if (failure === "network") throw new Error("offline");
+      if (failure === "http") return new Response("unavailable", { status: 503 });
+      return new Response(JSON.stringify(failure === "malformed" ? { tags: "invalid" } : { tags: [] }));
+    });
+    render(<TagAutocompleteInput id="tags" value="Ma" onChange={vi.fn()} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(apiFetch).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.queryByText("候補を取得中...")).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+  });
+
+  it("filters non-string suggestions and reuses cached queries after editing", async () => {
+    vi.useFakeTimers();
+    vi.mocked(apiFetch).mockResolvedValue(new Response(JSON.stringify({ tags: [null, 1, "Math"] })));
+    const { rerender } = render(<TagAutocompleteInput id="tags" value="Ma" onChange={vi.fn()} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    rerender(<TagAutocompleteInput id="tags" value="M" onChange={vi.fn()} />);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    rerender(<TagAutocompleteInput id="tags" value="MA" onChange={vi.fn()} />);
+    expect(screen.getByRole("option", { name: "Math" })).toBeInTheDocument();
+    expect(apiFetch).toHaveBeenCalledOnce();
+    const input = screen.getByRole("textbox");
+    fireEvent.blur(input);
+    fireEvent.blur(input);
+    await act(async () => { await vi.advanceTimersByTimeAsync(120); });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.focus(input);
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    fireEvent.blur(input);
+  });
+
 });

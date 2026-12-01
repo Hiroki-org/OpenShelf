@@ -351,4 +351,48 @@ describe("NewCollectionPage", () => {
     expect(await screen.findByText("already exists")).toBeInTheDocument();
     expect(push).not.toHaveBeenCalled();
   });
+  it.each(["success", "http", "network"])("handles organization collection creation: %s", async (result) => {
+    vi.useFakeTimers();
+    vi.mocked(apiFetch).mockImplementation(async (url) => {
+      if (String(url).startsWith("/api/orgs/")) return new Response(JSON.stringify({ collections: [] }));
+      if (result === "network") throw new Error("offline");
+      return new Response(JSON.stringify(result === "success" ? { collection: { slug: "research" } } : {}), { status: result === "http" ? 500 : 201 });
+    });
+    render(<NewCollectionPage />);
+    fireEvent.click(screen.getByLabelText(/^org$/));
+    fireEvent.change(screen.getByLabelText("org slug"), { target: { value: "Research" } });
+    fireEvent.change(screen.getByLabelText("name"), { target: { value: " Research " } });
+    fireEvent.change(screen.getByLabelText("description"), { target: { value: " Artifacts " } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expectSlugAvailable();
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole("button", { name: "作成" }));
+    if (result === "success") await waitFor(() => expect(push).toHaveBeenCalledWith("/orgs/research/c/research"));
+    else expect(await screen.findByText(result === "http" ? "作成に失敗しました" : "ネットワークエラー")).toBeInTheDocument();
+    const request = vi.mocked(apiFetch).mock.calls.find(([url]) => url === "/api/collections");
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({ owner_type: "org", org_slug: "research", name: "Research", description: "Artifacts" });
+    expect(screen.getByRole("button", { name: "作成" })).toBeEnabled();
+  });
+
+  it.each(["http", "network"])("keeps creation disabled when slug lookup fails: %s", async (failure) => {
+    vi.useFakeTimers();
+    vi.mocked(apiFetch).mockImplementation(async () => {
+      if (failure === "network") throw new Error("offline");
+      return new Response("unavailable", { status: 503 });
+    });
+    render(<NewCollectionPage />);
+    fireEvent.change(screen.getByLabelText("name"), { target: { value: "Research" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(screen.getByRole("button", { name: "作成" })).toBeDisabled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("does not overwrite a manually edited slug when renaming a collection", () => {
+    render(<NewCollectionPage />);
+    fireEvent.change(screen.getByLabelText("name"), { target: { value: "Research" } });
+    fireEvent.change(screen.getByLabelText("slug"), { target: { value: "custom" } });
+    fireEvent.change(screen.getByLabelText("name"), { target: { value: "Renamed" } });
+    expect(screen.getByLabelText("slug")).toHaveValue("custom");
+  });
+
 });
