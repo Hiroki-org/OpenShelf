@@ -395,4 +395,36 @@ describe("NewCollectionPage", () => {
     expect(screen.getByLabelText("slug")).toHaveValue("custom");
   });
 
+  it.each([
+    ["", "", "name is required"],
+    ["Paper", "ab", "slug は3文字以上必要です"],
+    ["Paper", "valid", "slug の確認完了を待ってください"],
+    ["Paper", "bad--slug", "slug を修正してください"],
+  ])("validates direct submissions (name=%s, slug=%s)", async (name, slug, message) => {
+    const { container } = render(<NewCollectionPage />);
+    fireEvent.change(screen.getByLabelText("name"), { target: { value: name } });
+    fireEvent.change(screen.getByLabelText("slug"), { target: { value: slug } });
+    fireEvent.submit(container.querySelector("form")!);
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
+  it("resets organization ownership and persists the selected visibility", async () => {
+    vi.useFakeTimers();
+    vi.mocked(apiFetch).mockImplementation(async (_url, init) => new Response(JSON.stringify(init?.method === "POST" ? { collection: { slug: "research" } } : { collections: [] })));
+    render(<NewCollectionPage />);
+    fireEvent.click(screen.getByLabelText(/^org$/));
+    fireEvent.change(screen.getByLabelText("name"), { target: { value: "Research" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(screen.getByRole("button", { name: "作成" })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/^user$/));
+    fireEvent.change(screen.getByLabelText("visibility"), { target: { value: "public" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole("button", { name: "作成" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/users/user-1/c/research"));
+    const body = vi.mocked(apiFetch).mock.calls.find(([, init]) => init?.method === "POST")?.[1]?.body;
+    expect(JSON.parse(String(body))).toMatchObject({ owner_type: "user", visibility: "public" });
+  });
+
 });

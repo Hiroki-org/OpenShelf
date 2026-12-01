@@ -873,4 +873,24 @@ describe("PaperDetailClient", () => {
     expect(sendBeacon).toHaveBeenCalledOnce();
   });
 
+  it.each(["http", "network"])("reports image loading failure without removing the download: %s", async (failure) => {
+    setupFailureFixture(url => {
+      if (url === "/api/papers/coverage") return jsonResponse({ paper: { id: "coverage", title: "Image Paper", visibility: "public", createdAt: "2026-01-01", updatedAt: "2026-01-01" }, authors: [], files: [
+        { id: "image", filename: "poster.png", mimeType: "image/png", fileType: "poster", sizeBytes: 10, downloadUrl: "/download" },
+      ] });
+      if (url.endsWith("/stream")) return failure === "http" ? new Response(null, { status: 503 }) : Promise.reject(new Error("offline"));
+    }, false);
+    render(<PaperDetailClient paperId="coverage" siteBase="http://localhost" />);
+    expect(await screen.findByText("画像の読み込みに失敗しました")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "poster.pngをダウンロード" })).toBeInTheDocument();
+  });
+
+  it("reloads author statistics when the reporting interval changes", async () => {
+    setupFailureFixture(() => undefined);
+    render(<PaperDetailClient paperId="coverage" siteBase="http://localhost" />);
+    await screen.findByText("閲覧統計");
+    fireEvent.click(await screen.findByRole("button", { name: "7日" }));
+    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith("/api/papers/coverage/stats?days=7"));
+  });
+
 });

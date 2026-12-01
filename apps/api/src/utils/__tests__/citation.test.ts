@@ -169,6 +169,31 @@ describe("buildCitation", () => {
         expect(result.citation).toContain("Hiroki Mukai, Yusaku Kato.");
         expect(result.citation).toContain('"Balance Boundary Explorer", ASE, 2026. https://openshelf.example/papers/paper-1.');
     });
+    it.each(["plain", "apa", "ieee", "mla", "bibtex", "biblatex"] as const)("formats %s with missing venue/year and an external locator", (format) => {
+        const result = buildCitation({ ...paperBase, title: "The Study", venueType: null, category: null, venue: null, year: null, externalUrl: "https://example.org/paper" }, [{ name: "Ada", displayName: null }], format, "https://openshelf.example/");
+        expect(result.citation).toContain("Ada");
+        expect(result.citation).toContain("The Study");
+        expect(result.citation).toContain("https://example.org/paper");
+        expect(result.citation).not.toContain("null");
+        if (format === "bibtex" || format === "biblatex") expect(result.key).toBe("adanoyearstudy");
+        else expect(result.key).toBeNull();
+    });
+
+    it.each(["plain", "apa", "ieee", "mla"] as const)("formats %s with named authors and a venue, falling back from an unsafe external URL", (format) => {
+        const result = buildCitation({ ...paperBase, externalUrl: "javascript:alert(1)" }, [{ name: null, displayName: "Ada Lovelace" }, { name: "Grace", displayName: " " }], format, "https://openshelf.example///");
+        expect(result.citation).toContain("ASE");
+        expect(result.citation).toContain("2026");
+        expect(result.citation).toContain("https://openshelf.example/papers/paper-1");
+        expect(result.citation).not.toContain("javascript:");
+        expect(result.citation).toContain("Grace");
+    });
+
+    it.each(["", "the of", "研究"])("builds stable fallback keys for titles without an ASCII keyword: %s", (title) => {
+        const result = buildCitation({ ...paperBase, title, year: null }, [], "bibtex", "https://openshelf.example");
+        expect(result.key).toBe(title === "the of" ? "authornoyearthe" : "authornoyearpaper");
+        expect(result.citation).not.toContain("undefined");
+    });
+
 });
 
 describe("isCitationFormat", () => {
@@ -190,4 +215,5 @@ describe("isCitationFormat", () => {
     ] satisfies unknown[])("returns false for invalid format: %s", (format) => {
         expect(isCitationFormat(format as string)).toBe(false);
     });
+
 });

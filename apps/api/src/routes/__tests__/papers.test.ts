@@ -4470,4 +4470,21 @@ describe("Error handling and untested branches", () => {
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ abstract: value?.trim() || null, language: value?.trim() || null, externalUrl: null }));
   });
 
+  it("requires a metadata form field before processing an upload", async () => {
+    const res = await app.request("http://localhost/api/papers", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: new FormData() }, env);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "metadata field is required" });
+  });
+
+  it.each(["unsupported", "missing-mime", "invalid-file-type"])("rejects invalid uploads before writing: %s", async (failure) => {
+    const data = new FormData();
+    data.append("metadata", JSON.stringify({ title: "Paper" }));
+    data.append("files_0", new File(["%PDF-1.7"], "paper.pdf", { type: failure === "unsupported" ? "application/unknown" : failure === "missing-mime" ? "" : "application/pdf" }));
+    if (failure === "invalid-file-type") data.append("file_types_0", "invalid");
+    const res = await app.request("http://localhost/api/papers", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: data }, env);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: expect.stringMatching(failure === "invalid-file-type" ? /Invalid file_type/ : /unsupported type/) });
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
 });
