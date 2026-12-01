@@ -16,20 +16,20 @@
     "lint": "eslint apps/*/src --ext .ts,.tsx"
   },
   "devDependencies": {
-    "@codspeed/vitest-plugin": "^5.7.1",
+    "@codspeed/vitest-plugin": "^6.1.1",
     "@eslint/js": "^9.39.4",
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.74.0",
-    "@vitest/coverage-v8": "^4.1.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "babel-plugin-react-compiler": "1.0.0",
-    "eslint": "^10.15.0",
+    "eslint": "^10.16.0",
     "jsdom": "^31.0.1",
-    "postcss": "^8.5.33",
+    "postcss": "^8.5.34",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "typescript-eslint": "8.74.0",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "optionalDependencies": {
     "lightningcss-darwin-arm64": "1.33.0",
