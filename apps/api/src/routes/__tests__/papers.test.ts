@@ -4350,4 +4350,55 @@ describe("Error handling and untested branches", () => {
 
     consoleErrorSpy.mockRestore();
   });
+  it.each([
+    ["title", 42], ["title", " "], ["title", "x".repeat(501)],
+    ["abstract", []], ["visibility", "secret"], ["showViewCount", "yes"],
+    ["language", {}], ["language", "x".repeat(101)],
+    ["externalUrl", 123], ["externalUrl", "x".repeat(3000)],
+    ["venueType", []], ["category", 123],
+  ])("PATCH rejects invalid %s metadata without writing", async (field, value) => {
+    mockDb.select = vi.fn()
+      .mockReturnValueOnce(makeQuery({ getResult: { id: "paper-1", visibility: "public" } }))
+      .mockReturnValueOnce(makeQuery({ getResult: { userId: "user-test" } }));
+    const res = await app.request("http://localhost/api/papers/paper-1", {
+      method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ [field]: value }),
+    }, env);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toEqual(expect.any(String));
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("GET invites requires uploader permission (uploader=%s)", async (uploader) => {
+    mockDb.select = vi.fn()
+      .mockReturnValueOnce(makeQuery({ getResult: uploader ? { role: "uploader" } : null }))
+      .mockReturnValueOnce(makeQuery({ allResult: [
+        { coauthorInvites: { id: "one", inviteeEmail: "one@example.com" }, users: { id: "one", displayName: "Alice", name: "alice" } },
+        { coauthorInvites: { id: "two", inviteeEmail: "two@example.com" }, users: { id: "two", displayName: null, name: "bob" } },
+        { coauthorInvites: { id: "three", inviteeEmail: "three@example.com" }, users: null },
+      ] }));
+    const res = await app.request("http://localhost/api/papers/paper-1/invites", {
+      headers: { Authorization: `Bearer ${token}` },
+    }, env);
+    expect(res.status).toBe(uploader ? 200 : 403);
+    if (uploader) expect((await res.json()).invites.map((invite: { inviteeName: string }) => invite.inviteeName)).toEqual(["Alice", "bob", "three@example.com"]);
+    else expect(await res.json()).toEqual({ error: "Forbidden" });
+  });
+
+  it.each(["download", "stream"])("%s prevents shared caching of private files", async (endpoint) => {
+    mockDb.select = vi.fn()
+      .mockReturnValueOnce(makeQuery({ getResult: { id: "paper-1", visibility: "private" } }))
+      .mockReturnValueOnce(makeQuery({ getResult: { userId: "user-test" } }))
+      .mockReturnValueOnce(makeQuery({ getResult: { id: "file-1", r2Key: "private-key", filename: "paper.pdf" } }));
+    env.BUCKET = { get: vi.fn().mockResolvedValue({ body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("private")); c.close(); } }), httpMetadata: {} }) };
+    const res = await app.request(`http://localhost/api/papers/paper-1/files/file-1/${endpoint}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }, env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(res.headers.get("Pragma")).toBe("no-cache");
+    expect(res.headers.get("Vary")).toContain("Authorization");
+    expect(await res.text()).toBe("private");
+  });
+
 });

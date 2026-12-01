@@ -615,4 +615,63 @@ describe("OrgSettingsPage", () => {
       expect(push).toHaveBeenCalledWith("/orgs/demo-org");
     });
   });
+  it.each([
+    ["save", "http"], ["save", "network"], ["delete", "http"], ["delete", "network"],
+    ["add-member", "http"], ["add-member", "network"], ["role", "http"], ["role", "network"],
+    ["remove-member", "http"], ["remove-member", "network"], ["add-paper", "http"], ["add-paper", "network"],
+  ])("reports %s failures (%s) without navigating away", async (operation, failure) => {
+    setupOrgApiMock({
+      org: { id: "org-1", slug: "demo-org", name: "Demo Org", description: null },
+      members: [
+        { userId: "owner-1", role: "owner", name: "owner", displayName: "Owner", avatarUrl: null, githubId: "owner" },
+        { userId: "member-2", role: "member", name: "bob", displayName: "Bob", avatarUrl: null, githubId: "bob" },
+      ], papers: [],
+    });
+    const original = vi.mocked(apiFetch).getMockImplementation()!;
+    vi.mocked(apiFetch).mockImplementation(async (url, init) => {
+      if (init?.method && init.method !== "GET") {
+        if (failure === "network") throw new Error("offline");
+        return jsonResponse({}, 500);
+      }
+      return original(url, init);
+    });
+    render(<OrgSettingsPage />);
+    await screen.findByRole("heading", { name: "Demo Org — 設定" });
+    if (operation === "save") fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    else if (operation === "delete") {
+      fireEvent.click(screen.getByRole("button", { name: "組織を削除" }));
+      fireEvent.change(screen.getByLabelText("削除確認のためスラッグを入力"), { target: { value: "demo-org" } });
+      fireEvent.click(screen.getByRole("button", { name: "完全に削除する" }));
+    } else if (operation === "add-paper") {
+      fireEvent.click(screen.getByRole("button", { name: "成果物" }));
+      fireEvent.change(screen.getByLabelText("成果物検索"), { target: { value: "tr" } });
+      fireEvent.click(await screen.findByRole("button", { name: "Transformer Tricksを組織に追加" }));
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "メンバー" }));
+      if (operation === "add-member") {
+        fireEvent.change(screen.getByLabelText("メンバー検索"), { target: { value: "al" } });
+        fireEvent.click(await screen.findByRole("button", { name: "Alice Candidateをメンバーに追加" }));
+      } else if (operation === "role") fireEvent.change(screen.getByRole("combobox", { name: "Bobの権限を変更" }), { target: { value: "admin" } });
+      else fireEvent.click(screen.getByRole("button", { name: "Bobをメンバーから削除" }));
+    }
+    const message = failure === "network" ? "ネットワークエラー" : operation === "save" ? "保存に失敗しました" : operation === "role" ? "変更に失敗しました" : operation.includes("delete") || operation.includes("remove") ? "削除に失敗しました" : "追加に失敗しました";
+    if (operation === "save") expect(await screen.findByText(message)).toBeInTheDocument();
+    else await waitFor(() => expect(alert).toHaveBeenCalledWith(message));
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each(["org", "members", "network"])("reports initial %s loading errors", async (failure) => {
+    vi.mocked(apiFetch).mockImplementation(async (url) => {
+      if (failure === "network") throw new Error("offline");
+      if (String(url).endsWith("/members")) return jsonResponse({}, 500);
+      if (String(url).endsWith("/papers")) return jsonResponse({ papers: [] });
+      return jsonResponse({ org: { id: "org-1", name: "Demo Org", slug: "demo-org" } }, failure === "org" ? 404 : 200);
+    });
+    render(<OrgSettingsPage />);
+    const message = failure === "org" ? "組織が見つかりません" : failure === "members" ? "メンバー情報の取得に失敗しました" : "取得に失敗しました";
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "保存" })).not.toBeInTheDocument();
+  });
+
 });
