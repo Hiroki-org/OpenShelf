@@ -1203,7 +1203,7 @@ papersRoute.get("/:id/files/:fileId/download", async (c) => {
     headers["Content-Length"] = object.size.toString();
   }
 
-  return new Response(object.body as ReadableStream, { headers });
+  return new Response(object.body as unknown as ReadableStream, { headers });
 });
 
 // GET /api/papers/:id/files/:fileId/preview — preview URL metadata for inline rendering
@@ -1289,7 +1289,7 @@ papersRoute.get("/:id/files/:fileId/stream", async (c) => {
     headers["Content-Length"] = object.size.toString();
   }
 
-  return new Response(object.body as ReadableStream, { headers });
+  return new Response(object.body as unknown as ReadableStream, { headers });
 });
 
 // POST /api/papers/:id/invites — send coauthor invite

@@ -1,8 +1,8 @@
-import { bench, describe } from "vitest";
+import { test } from "vitest";
 import { buildCitation } from "../citation";
 import { benchmarkOptions } from "./bench-utils";
 
-describe("citation benchmark", () => {
+test("citation benchmark", async ({ bench }) => {
     const paperBase = {
         id: "paper-1",
         title: "Balance Boundary Explorer",
@@ -21,27 +21,27 @@ describe("citation benchmark", () => {
 
     const frontendUrl = "https://openshelf.example";
 
-    bench("buildCitation bibtex", () => {
+    await bench("buildCitation bibtex", () => {
         buildCitation(paperBase, authors, "bibtex", frontendUrl);
-    }, benchmarkOptions);
+    }, benchmarkOptions).run();
 
-    bench("buildCitation biblatex", () => {
+    await bench("buildCitation biblatex", () => {
         buildCitation(paperBase, authors, "biblatex", frontendUrl);
-    }, benchmarkOptions);
+    }, benchmarkOptions).run();
 
-    bench("buildCitation apa", () => {
+    await bench("buildCitation apa", () => {
         buildCitation(paperBase, authors, "apa", frontendUrl);
-    }, benchmarkOptions);
+    }, benchmarkOptions).run();
 
-    bench("buildCitation ieee", () => {
+    await bench("buildCitation ieee", () => {
         buildCitation(paperBase, authors, "ieee", frontendUrl);
-    }, benchmarkOptions);
+    }, benchmarkOptions).run();
 
-    bench("buildCitation mla", () => {
+    await bench("buildCitation mla", () => {
         buildCitation(paperBase, authors, "mla", frontendUrl);
-    }, benchmarkOptions);
+    }, benchmarkOptions).run();
 
-    bench("buildCitation plain", () => {
+    await bench("buildCitation plain", () => {
         buildCitation(paperBase, authors, "plain", frontendUrl);
-    }, benchmarkOptions);
+    }, benchmarkOptions).run();
 });
