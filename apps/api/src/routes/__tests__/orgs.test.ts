@@ -2399,24 +2399,28 @@ describe("orgs routes", () => {
 
   it("promotes a member to admin", async () => {
     queueSelectResponses([{ getResult: { id: "org" } }, { getResult: { role: "owner" } }, { getResult: { role: "member" } }]);
+    const set = vi.fn(() => ({ where: vi.fn(async () => ({ meta: { changes: 1 } })) }));
+    mockDb.update = vi.fn(() => ({ set }));
     const token = await createTestJWT({ sub: "owner" });
     const res = await (await createTestApp()).request("http://localhost/api/orgs/lab/members/target", {
       method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: '{"role":"admin"}',
     }, createTestEnv() as any);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
-    expect(mockDb.update).toHaveBeenCalledOnce();
+    expect(set).toHaveBeenCalledWith({ role: "admin" });
   });
 
   it.each(["admin", "member", null])("adds an existing user with role %s", async (role) => {
     queueSelectResponses([{ getResult: { id: "org" } }, { getResult: { role: "owner" } }, { getResult: { id: "target" } }, { getResult: null }]);
+    const values = vi.fn(async () => undefined);
+    mockDb.insert = vi.fn(() => ({ values }));
     const token = await createTestJWT({ sub: "owner" });
     const res = await (await createTestApp()).request("http://localhost/api/orgs/lab/members", {
       method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ userId: " target ", role }),
     }, createTestEnv() as any);
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ ok: true });
-    expect(mockDb.insert).toHaveBeenCalledOnce();
+    expect(values).toHaveBeenCalledWith({ orgId: "org", userId: "target", role: role ?? "member" });
   });
 
   it.each(["UNIQUE constraint", "unique constraint"])("converts a concurrent duplicate association (%s) into 409", async (message) => {
@@ -2428,6 +2432,53 @@ describe("orgs routes", () => {
     }, createTestEnv() as any);
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: "Paper is already associated with this org" });
+  });
+
+  it("updates a free organization slug after checking uniqueness", async () => {
+    queueSelectResponses([{ getResult: { id: "org", slug: "lab" } }, { getResult: { role: "owner" } }, { getResult: null }, { getResult: { id: "org", slug: "new-lab" } }]);
+    const set = vi.fn(() => ({ where: vi.fn(async () => undefined) }));
+    mockDb.update = vi.fn(() => ({ set }));
+    const token = await createTestJWT({ sub: "owner" });
+    const res = await (await createTestApp()).request("http://localhost/api/orgs/lab", { method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ slug: "NEW-LAB" }) }, createTestEnv() as any);
+    expect(res.status).toBe(200);
+    expect(set).toHaveBeenCalledWith({ slug: "new-lab" });
+    expect(await res.json()).toEqual({ org: { id: "org", slug: "new-lab" } });
+  });
+
+  it.each(["POST", "PATCH"])("rejects oversized organization descriptions: %s", async (method) => {
+    queueSelectResponses([{ getResult: { id: "org", slug: "lab" } }, { getResult: { role: "owner" } }]);
+    const token = await createTestJWT({ sub: "owner" });
+    const res = await (await createTestApp()).request(`http://localhost/api/orgs${method === "PATCH" ? "/lab" : ""}`, {
+      method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ name: "Lab", slug: "lab", description: "x".repeat(501) }),
+    }, createTestEnv() as any);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "description must be 500 characters or less" });
+    expect(mockDb.insert).not.toHaveBeenCalled();
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it.each(["UNIQUE constraint", "unique constraint"])("handles concurrent membership insertions: %s", async (message) => {
+    queueSelectResponses([{ getResult: { id: "org" } }, { getResult: { role: "owner" } }, { getResult: { id: "target" } }, { getResult: null }]);
+    mockDb.insert = vi.fn(() => ({ values: vi.fn().mockRejectedValue(new Error(message)) }));
+    const token = await createTestJWT({ sub: "owner" });
+    const res = await (await createTestApp()).request("http://localhost/api/orgs/lab/members", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: '{"userId":"target"}' }, createTestEnv() as any);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "User is already a member" });
+  });
+
+  it("rejects oversized paper IDs before removing an association", async () => {
+    const token = await createTestJWT({ sub: "owner" });
+    const res = await (await createTestApp()).request(`http://localhost/api/orgs/lab/papers/${"x".repeat(129)}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }, createTestEnv() as any);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "paperId must be 128 characters or less" });
+    expect(mockDb.delete).not.toHaveBeenCalled();
+  });
+
+  it("treats invalid optional authentication as anonymous for tag discovery", async () => {
+    queueSelectResponses([{ getResult: { id: "org" } }, { allResult: [{ id: "public", visibility: "public", tags: '["open"]' }, { id: "private", visibility: "private", tags: '["secret"]' }] }]);
+    const res = await (await createTestApp()).request("http://localhost/api/orgs/lab/tags", { headers: { Authorization: "Bearer invalid" } }, createTestEnv() as any);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ tags: ["open"] });
   });
 
 });

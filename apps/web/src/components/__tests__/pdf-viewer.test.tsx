@@ -660,6 +660,8 @@ describe("PdfViewer", () => {
   });
 
   it("exits fullscreen when already fullscreen", async () => {
+    const originalExit = Object.getOwnPropertyDescriptor(document, "exitFullscreen");
+    const originalElement = Object.getOwnPropertyDescriptor(document, "fullscreenElement");
     const exitFullscreen = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(document, "exitFullscreen", { configurable: true, value: exitFullscreen });
     Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => document.body });
@@ -667,7 +669,12 @@ describe("PdfViewer", () => {
       render(<PdfViewer fileUrl="https://example.com/doc.pdf" />);
       fireEvent.click(screen.getByRole("button", { name: "全画面" }));
       await waitFor(() => expect(exitFullscreen).toHaveBeenCalledOnce());
-    } finally { delete (document as unknown as Record<string, unknown>).fullscreenElement; }
+    } finally {
+      for (const [key, descriptor] of [["exitFullscreen", originalExit], ["fullscreenElement", originalElement]] as const) {
+        if (descriptor) Object.defineProperty(document, key, descriptor);
+        else delete (document as unknown as Record<string, unknown>)[key];
+      }
+    }
   });
 
   it("adapts page width when the preview container is resized", async () => {

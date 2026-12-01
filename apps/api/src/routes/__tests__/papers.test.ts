@@ -4409,9 +4409,11 @@ describe("Error handling and untested branches", () => {
     env.BUCKET.put = vi.fn();
     const data = new FormData();
     data.append("metadata", JSON.stringify({ title: "Paper", [field]: value }));
+    data.append("files_0", new File(["%PDF-1.7"], "paper.pdf", { type: "application/pdf" }));
     const res = await app.request("http://localhost/api/papers", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: data }, env);
     expect(res.status).toBe(400);
-    expect((await res.json()).error).toEqual(expect.any(String));
+    const message = field === "title" ? /title is required/ : field === "visibility" && value === "org_only" ? /orgId is required/ : new RegExp(field);
+    expect(await res.json()).toEqual({ error: expect.stringMatching(message) });
     expect(mockDb.insert).not.toHaveBeenCalled();
     expect(env.BUCKET.put).not.toHaveBeenCalled();
   });
