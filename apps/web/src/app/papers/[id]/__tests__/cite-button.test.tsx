@@ -97,4 +97,21 @@ describe("CiteButton", () => {
       expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     });
   });
+  it.each(["missing", "network", "clipboard-missing", "clipboard-rejected"])("reports %s failures and allows retry", async (failure) => {
+    if (failure === "network") vi.mocked(apiFetch).mockRejectedValue(new Error("offline"));
+    else vi.mocked(apiFetch).mockResolvedValue(new Response(JSON.stringify(failure === "missing" ? {} : { citation: "Citation" })));
+    if (failure === "clipboard-missing") vi.stubGlobal("navigator", {});
+    if (failure === "clipboard-rejected") vi.mocked(navigator.clipboard.writeText).mockRejectedValue(new Error("denied"));
+    render(<CiteButton paperId="paper-1" />);
+    fireEvent.click(screen.getByRole("button", { name: /Cite/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "APA" }));
+    const message = failure === "clipboard-missing" ? "このブラウザではクリップボード機能を利用できません"
+      : failure === "clipboard-rejected" ? "クリップボードへのコピーに失敗しました" : "引用の生成に失敗しました";
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(message));
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(screen.getByRole("menuitem", { name: "APA" })).toBeEnabled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
 });
