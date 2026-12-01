@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import {
   act,
   cleanup,
@@ -643,20 +643,31 @@ describe("PdfViewer", () => {
     // ズームアウトは可能
     expect(screen.getByRole("button", { name: "ズームアウト" })).not.toBeDisabled();
   });
+
   it("recovers from a document loading error when a new document loads", async () => {
-    const fallback = vi.fn();
-    render(<PdfViewer fileUrl="https://example.com/broken.pdf" onDownloadFallback={fallback} />);
-    let props = mockDocument.mock.calls.at(-1)![0];
-    await act(async () => { props.onLoadSuccess?.(createMockPdfDocument(["one", "two"])); });
-    expect(screen.getByTestId("mock-page-1")).toBeInTheDocument();
-    props = mockDocument.mock.calls.at(-1)![0];
-    await act(async () => { props.onLoadError?.(); });
-    expect(screen.queryByTestId("mock-page-1")).not.toBeInTheDocument();
-    render(<div>{props.error}</div>);
-    fireEvent.click(screen.getByRole("button", { name: "ダウンロードする" }));
-    expect(fallback).toHaveBeenCalledOnce();
-    await act(async () => { props.onLoadSuccess?.(createMockPdfDocument(["recovered"])); });
-    expect(screen.getByTestId("mock-page-1")).toBeInTheDocument();
+    function RecoveryDocument(props: MockDocumentProps) {
+      const broken = props.file?.endsWith("broken.pdf");
+      useEffect(() => {
+        if (broken) props.onLoadError?.();
+        else props.onLoadSuccess?.(createMockPdfDocument(["recovered"]));
+      }, [broken, props.onLoadError, props.onLoadSuccess]);
+      return <div data-testid="mock-document">{broken ? props.error : props.children}</div>;
+    }
+    mockDocument.mockImplementation(props => <RecoveryDocument {...props} />);
+    try {
+      const fallback = vi.fn();
+      const { rerender } = render(<PdfViewer fileUrl="https://example.com/broken.pdf" onDownloadFallback={fallback} />);
+      expect(await screen.findByText("プレビューを読み込めません")).toBeInTheDocument();
+      expect(screen.queryByTestId("mock-page-1")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "ダウンロードする" }));
+      expect(fallback).toHaveBeenCalledOnce();
+      rerender(<PdfViewer fileUrl="https://example.com/recovered.pdf" onDownloadFallback={fallback} />);
+      expect(await screen.findByTestId("mock-page-1")).toBeInTheDocument();
+      expect(screen.queryByText("プレビューを読み込めません")).not.toBeInTheDocument();
+      expect(mockDocument.mock.calls.at(-1)![0].file).toBe("https://example.com/recovered.pdf");
+    } finally {
+      mockDocument.mockImplementation(props => <div data-testid="mock-document">{props.children}</div>);
+    }
   });
 
   it("exits fullscreen when already fullscreen", async () => {
