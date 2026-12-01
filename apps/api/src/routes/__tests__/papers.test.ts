@@ -4401,4 +4401,92 @@ describe("Error handling and untested branches", () => {
     expect(await res.text()).toBe("private");
   });
 
+  it.each([
+    ["title", ""], ["title", " "], ["title", 42], ["title", "x".repeat(501)],
+    ["visibility", "secret"], ["venueType", "unknown"], ["category", "unknown"],
+    ["externalUrl", "javascript:alert(1)"], ["showViewCount", "yes"], ["visibility", "org_only"],
+  ])("POST validates %s before uploading files", async (field, value) => {
+    env.BUCKET.put = vi.fn();
+    const data = new FormData();
+    data.append("metadata", JSON.stringify({ title: "Paper", [field]: value }));
+    data.append("files_0", new File(["%PDF-1.7"], "paper.pdf", { type: "application/pdf" }));
+    const res = await app.request("http://localhost/api/papers", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: data }, env);
+    expect(res.status).toBe(400);
+    const message = field === "title" ? /title is required/ : field === "visibility" && value === "org_only" ? /orgId is required/ : new RegExp(field);
+    expect(await res.json()).toEqual({ error: expect.stringMatching(message) });
+    expect(mockDb.insert).not.toHaveBeenCalled();
+    expect(env.BUCKET.put).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("organization-only upload requires membership (member=%s)", async (member) => {
+    mockDb.select = vi.fn().mockReturnValue(makeQuery({ getResult: member ? { orgId: "org" } : null }));
+    const data = new FormData();
+    data.append("metadata", JSON.stringify({ title: "Organization Paper", visibility: "org_only", orgId: "org", externalUrl: "https://example.com" }));
+    data.append("files_0", new File(["%PDF-1.7"], "paper.pdf", { type: "application/pdf" }));
+    const res = await app.request("http://localhost/api/papers", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: data }, env);
+    expect(res.status).toBe(member ? 201 : 403);
+    if (member) expect(mockDb.insert).toHaveBeenCalledTimes(4);
+    else { expect(mockDb.insert).not.toHaveBeenCalled(); expect(await res.json()).toEqual({ error: "Invalid orgId or not a member" }); }
+  });
+
+  it.each(["private", "org_only", "unknown"])("denies stream access to unauthorized %s papers", async (visibility) => {
+    env.BUCKET.get = vi.fn();
+    mockDb.select = vi.fn().mockReturnValueOnce(makeQuery({ getResult: { id: "paper-1", visibility } })).mockReturnValue(makeQuery());
+    const res = await app.request("http://localhost/api/papers/paper-1/files/file-1/stream", { headers: { Authorization: `Bearer ${token}` } }, env);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "Forbidden" });
+    expect(env.BUCKET.get).not.toHaveBeenCalled();
+  });
+
+  it("allows organization members to stream organization-only files", async () => {
+    mockDb.select = vi.fn()
+      .mockReturnValueOnce(makeQuery({ getResult: { id: "paper-1", visibility: "org_only" } }))
+      .mockReturnValueOnce(makeQuery())
+      .mockReturnValueOnce(makeQuery({ getResult: { userId: "user-test" } }))
+      .mockReturnValueOnce(makeQuery({ getResult: { id: "file-1", r2Key: "key", filename: "paper.pdf" } }));
+    env.BUCKET = { get: vi.fn().mockResolvedValue({ body: "file", httpMetadata: {} }) };
+    const res = await app.request("http://localhost/api/papers/paper-1/files/file-1/stream", { headers: { Authorization: `Bearer ${token}` } }, env);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("file");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
+  });
+
+  it.each([{}, { description: 123 }, { description: [] }])("rejects missing or invalid description: %j", async (body) => {
+    const res = await app.request("http://localhost/api/papers/paper-1/description", {
+      method: "PUT", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }, env);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/description/);
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it.each([null, " ", "en"])("normalizes nullable metadata when patching: %s", async (value) => {
+    mockDb.select = vi.fn().mockReturnValue(makeQuery({ getResult: { id: "paper-1", userId: "user-test", visibility: "public" } }));
+    const set = vi.fn(() => ({ where: vi.fn(async () => undefined) }));
+    mockDb.update = vi.fn(() => ({ set }));
+    const res = await app.request("http://localhost/api/papers/paper-1", {
+      method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ abstract: value, language: value, externalUrl: null }),
+    }, env);
+    expect(res.status).toBe(200);
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ abstract: value?.trim() || null, language: value?.trim() || null, externalUrl: null }));
+  });
+
+  it("requires a metadata form field before processing an upload", async () => {
+    const res = await app.request("http://localhost/api/papers", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: new FormData() }, env);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "metadata field is required" });
+  });
+
+  it.each(["unsupported", "missing-mime", "invalid-file-type"])("rejects invalid uploads before writing: %s", async (failure) => {
+    const data = new FormData();
+    data.append("metadata", JSON.stringify({ title: "Paper" }));
+    data.append("files_0", new File(["%PDF-1.7"], "paper.pdf", { type: failure === "unsupported" ? "application/unknown" : failure === "missing-mime" ? "" : "application/pdf" }));
+    if (failure === "invalid-file-type") data.append("file_types_0", "invalid");
+    const res = await app.request("http://localhost/api/papers", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: data }, env);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: expect.stringMatching(failure === "invalid-file-type" ? /Invalid file_type/ : /unsupported type/) });
+    expect(mockDb.insert).not.toHaveBeenCalled();
+  });
+
 });

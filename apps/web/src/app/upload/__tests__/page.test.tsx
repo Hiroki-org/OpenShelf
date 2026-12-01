@@ -370,4 +370,32 @@ describe("UploadPage", () => {
 
     expect(await screen.findByText("slides.pptx")).toBeInTheDocument();
   });
+  it.each(["http", "http-message", "network"])("keeps form and files available after %s upload failure", async (failure) => {
+    vi.mocked(apiFetch).mockImplementation(async () => {
+      if (failure === "network") throw new Error("offline");
+      return new Response(JSON.stringify(failure === "http-message" ? { error: "Quota exceeded" } : {}), { status: 500 });
+    });
+    render(<UploadPage />);
+    fireEvent.change(screen.getByLabelText(/タイトル/i), { target: { value: "Paper" } });
+    fireEvent.change(screen.getByLabelText("アップロードファイル"), { target: { files: [new File(["pdf"], "paper.pdf", { type: "application/pdf" })] } });
+    fireEvent.change(screen.getByRole("combobox", { name: "ファイル種別" }), { target: { value: "slides" } });
+    fireEvent.click(screen.getByRole("button", { name: "成果物をアップロードする" }));
+    expect(await screen.findByText(failure === "network" ? "ネットワークエラーが発生しました" : failure === "http-message" ? "Quota exceeded" : "アップロードに失敗しました")).toBeInTheDocument();
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "成果物をアップロードする" })).toBeEnabled();
+    const body = vi.mocked(apiFetch).mock.calls[0][1]?.body as FormData;
+    expect(body.get("file_types_0")).toBe("slides");
+    expect(screen.getByText("paper.pdf")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "paper.pdf を削除" }));
+    expect(screen.queryByText("paper.pdf")).not.toBeInTheDocument();
+  });
+
+  it("rejects whitespace-only titles even on direct form submission", async () => {
+    const { container } = render(<UploadPage />);
+    fireEvent.change(screen.getByLabelText(/タイトル/i), { target: { value: "   " } });
+    fireEvent.submit(container.querySelector("form")!);
+    expect(await screen.findByText("タイトルは必須です")).toBeInTheDocument();
+    expect(apiFetch).not.toHaveBeenCalled();
+  });
+
 });

@@ -55,4 +55,25 @@ describe("users/[id]/page metadata", () => {
     );
     expect(screen.getByText("user:user-1")).toBeInTheDocument();
   });
+  it.each(["http", "network", "malformed"])("uses fallback metadata when profile fetch fails: %s", async (failure) => {
+    vi.resetModules();
+    vi.spyOn(global, "fetch").mockImplementation(async () => {
+      if (failure === "network") throw new Error("offline");
+      return new Response(failure === "malformed" ? "{" : "unavailable", { status: failure === "http" ? 404 : 200 });
+    });
+    const { generateMetadata, default: Page } = await import("../page");
+    expect((await generateMetadata({ params: Promise.resolve({ id: "user-1" }) })).title).toBe("ユーザー詳細 | OpenShelf");
+    render(await Page({ params: { id: "user-1" } }));
+    expect(screen.getByText("user:user-1")).toBeInTheDocument();
+  });
+
+  it("rejects unsafe profile identifiers before fetching", async () => {
+    const fetchMock = vi.spyOn(global, "fetch");
+    const { generateMetadata, default: Page } = await import("../page");
+    expect(await generateMetadata({ params: { id: "../bad" } })).toEqual({ title: "OpenShelf" });
+    render(await Page({ params: { id: "../bad" } }));
+    expect(screen.getByText("無効な識別子です")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
 });
