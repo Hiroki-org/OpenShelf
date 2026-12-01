@@ -244,14 +244,17 @@ describe("TagAutocompleteInput", () => {
 
   it.each(["http", "network", "malformed", "empty"])("clears suggestions after a %s response", async (failure) => {
     vi.useFakeTimers();
-    vi.mocked(apiFetch).mockImplementation(async () => {
+    vi.mocked(apiFetch).mockResolvedValueOnce(new Response(JSON.stringify({ tags: ["Math"] }))).mockImplementation(async () => {
       if (failure === "network") throw new Error("offline");
       if (failure === "http") return new Response("unavailable", { status: 503 });
       return new Response(JSON.stringify(failure === "malformed" ? { tags: "invalid" } : { tags: [] }));
     });
-    render(<TagAutocompleteInput id="tags" value="Ma" onChange={vi.fn()} />);
+    const { rerender } = render(<TagAutocompleteInput id="tags" value="Ma" onChange={vi.fn()} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(350); });
-    expect(apiFetch).toHaveBeenCalledOnce();
+    expect(screen.getByRole("option", { name: "Math" })).toBeInTheDocument();
+    rerender(<TagAutocompleteInput id="tags" value="Other" onChange={vi.fn()} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(apiFetch).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(screen.queryByText("候補を取得中...")).not.toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
