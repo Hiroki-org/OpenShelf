@@ -3,19 +3,19 @@ import { parseStoredTags } from "../tags";
 import { benchmarkOptions } from "./bench-utils";
 
 test("tags benchmark", async ({ bench }) => {
-    await bench("parseStoredTags with valid JSON array", () => {
+    await bench("parseStoredTags with valid JSON array", benchmarkOptions, () => {
         parseStoredTags('["tag1", "tag2", "tag3"]');
-    }, benchmarkOptions).run();
+    }).run();
 
-    await bench("parseStoredTags with empty string", () => {
+    await bench("parseStoredTags with empty string", benchmarkOptions, () => {
         parseStoredTags("");
-    }, benchmarkOptions).run();
+    }).run();
 
-    await bench("parseStoredTags with null", () => {
+    await bench("parseStoredTags with null", benchmarkOptions, () => {
         parseStoredTags(null);
-    }, benchmarkOptions).run();
+    }).run();
 
-    await bench("parseStoredTags with invalid JSON", () => {
+    await bench("parseStoredTags with invalid JSON", benchmarkOptions, () => {
         parseStoredTags('["tag1", "tag2", "tag3"');
-    }, benchmarkOptions).run();
+    }).run();
 });

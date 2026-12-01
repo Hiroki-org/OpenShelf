@@ -9,11 +9,11 @@ test("origin benchmark", async ({ bench }) => {
         "http://localhost:3000",
     ];
 
-    await bench("isAllowedOrigin exact match", () => {
+    await bench("isAllowedOrigin exact match", benchmarkOptions, () => {
         isAllowedOrigin("https://openshelf.example", "https://openshelf.example", allowedOrigins);
-    }, benchmarkOptions).run();
+    }).run();
 
-    await bench("isAllowedOrigin wildcard match", () => {
+    await bench("isAllowedOrigin wildcard match", benchmarkOptions, () => {
         isAllowedOrigin("https://app.openshelf.example", "https://openshelf.example", allowedOrigins);
-    }, benchmarkOptions).run();
+    }).run();
 });

@@ -21,27 +21,27 @@ test("citation benchmark", async ({ bench }) => {
 
     const frontendUrl = "https://openshelf.example";
 
-    await bench("buildCitation bibtex", () => {
+    await bench("buildCitation bibtex", benchmarkOptions, () => {
         buildCitation(paperBase, authors, "bibtex", frontendUrl);
-    }, benchmarkOptions).run();
+    }).run();
 
-    await bench("buildCitation biblatex", () => {
+    await bench("buildCitation biblatex", benchmarkOptions, () => {
         buildCitation(paperBase, authors, "biblatex", frontendUrl);
-    }, benchmarkOptions).run();
+    }).run();
 
-    await bench("buildCitation apa", () => {
+    await bench("buildCitation apa", benchmarkOptions, () => {
         buildCitation(paperBase, authors, "apa", frontendUrl);
-    }, benchmarkOptions).run();
+    }).run();
 
-    await bench("buildCitation ieee", () => {
+    await bench("buildCitation ieee", benchmarkOptions, () => {
         buildCitation(paperBase, authors, "ieee", frontendUrl);
-    }, benchmarkOptions).run();
+    }).run();
 
-    await bench("buildCitation mla", () => {
+    await bench("buildCitation mla", benchmarkOptions, () => {
         buildCitation(paperBase, authors, "mla", frontendUrl);
-    }, benchmarkOptions).run();
+    }).run();
 
-    await bench("buildCitation plain", () => {
+    await bench("buildCitation plain", benchmarkOptions, () => {
         buildCitation(paperBase, authors, "plain", frontendUrl);
-    }, benchmarkOptions).run();
+    }).run();
 });
