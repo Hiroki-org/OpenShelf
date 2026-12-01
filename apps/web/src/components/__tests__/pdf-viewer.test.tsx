@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import {
   act,
   cleanup,
@@ -22,6 +22,8 @@ type MockDocumentProps = {
   suspense?: boolean;
   options?: DocumentOptions;
   onLoadSuccess?: (info: unknown) => void;
+  onLoadError?: () => void;
+  error?: ReactNode;
 };
 
 const mockDocument = vi.fn((props: MockDocumentProps) => (
@@ -641,4 +643,61 @@ describe("PdfViewer", () => {
     // ズームアウトは可能
     expect(screen.getByRole("button", { name: "ズームアウト" })).not.toBeDisabled();
   });
+
+  it("recovers from a document loading error when a new document loads", async () => {
+    function RecoveryDocument(props: MockDocumentProps) {
+      const broken = props.file?.endsWith("broken.pdf");
+      useEffect(() => {
+        if (broken) props.onLoadError?.();
+        else props.onLoadSuccess?.(createMockPdfDocument(["recovered"]));
+      }, [broken, props.onLoadError, props.onLoadSuccess]);
+      return <div data-testid="mock-document">{broken ? props.error : props.children}</div>;
+    }
+    mockDocument.mockImplementation(props => <RecoveryDocument {...props} />);
+    try {
+      const fallback = vi.fn();
+      const { rerender } = render(<PdfViewer fileUrl="https://example.com/broken.pdf" onDownloadFallback={fallback} />);
+      expect(await screen.findByText("プレビューを読み込めません")).toBeInTheDocument();
+      expect(screen.queryByTestId("mock-page-1")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "ダウンロードする" }));
+      expect(fallback).toHaveBeenCalledOnce();
+      rerender(<PdfViewer fileUrl="https://example.com/recovered.pdf" onDownloadFallback={fallback} />);
+      expect(await screen.findByTestId("mock-page-1")).toBeInTheDocument();
+      expect(screen.queryByText("プレビューを読み込めません")).not.toBeInTheDocument();
+      expect(mockDocument.mock.calls.at(-1)![0].file).toBe("https://example.com/recovered.pdf");
+    } finally {
+      mockDocument.mockImplementation(props => <div data-testid="mock-document">{props.children}</div>);
+    }
+  });
+
+  it("exits fullscreen when already fullscreen", async () => {
+    const originalExit = Object.getOwnPropertyDescriptor(document, "exitFullscreen");
+    const originalElement = Object.getOwnPropertyDescriptor(document, "fullscreenElement");
+    const exitFullscreen = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: exitFullscreen });
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => document.body });
+    try {
+      render(<PdfViewer fileUrl="https://example.com/doc.pdf" />);
+      fireEvent.click(screen.getByRole("button", { name: "全画面" }));
+      await waitFor(() => expect(exitFullscreen).toHaveBeenCalledOnce());
+    } finally {
+      for (const [key, descriptor] of [["exitFullscreen", originalExit], ["fullscreenElement", originalElement]] as const) {
+        if (descriptor) Object.defineProperty(document, key, descriptor);
+        else delete (document as unknown as Record<string, unknown>)[key];
+      }
+    }
+  });
+
+  it("adapts page width when the preview container is resized", async () => {
+    let onResize: ResizeObserverCallback;
+    vi.stubGlobal("ResizeObserver", class { constructor(callback: ResizeObserverCallback) { onResize = callback; } observe() {} disconnect() {} });
+    try {
+      render(<PdfViewer fileUrl="https://example.com/doc.pdf" />);
+      await act(async () => { onResize!([{ contentRect: { width: 900.9 } }] as ResizeObserverEntry[], {} as ResizeObserver); });
+      expect(mockPage.mock.calls.at(-1)![0].width).toBe(900);
+      fireEvent.change(screen.getByLabelText("PDF zoom"), { target: { value: "1.5" } });
+      expect(mockPage.mock.calls.at(-1)![0].width).toBe(1350);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
 });
