@@ -3832,6 +3832,50 @@ describe("Error handling and untested branches", () => {
     expect(json.total.views).toBe(0);
   });
 
+  it.each([
+    { endpoint: "download", disposition: "attachment", contentType: "application/pdf" },
+    { endpoint: "stream", disposition: "inline", contentType: "application/pdf" },
+    { endpoint: "download", disposition: "attachment", contentType: undefined },
+    { endpoint: "stream", disposition: "inline", contentType: undefined },
+  ])("$endpoint returns the R2 body and headers (contentType=$contentType)", async ({ endpoint, disposition, contentType }) => {
+    const filename = "研究 paper.pdf";
+    const payload = new TextEncoder().encode("%PDF-1.7\nstreamed file contents");
+    mockDb.select = vi.fn()
+      .mockReturnValueOnce(makeQuery({ getResult: { id: "paper-1", visibility: "public" } }))
+      .mockReturnValueOnce(makeQuery({ getResult: {
+        id: "file-1", r2Key: "papers/file-1", filename, mimeType: "application/pdf",
+      } }));
+    const get = vi.fn().mockResolvedValue({
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(payload);
+          controller.close();
+        },
+      }),
+      size: payload.byteLength,
+      httpMetadata: { contentType },
+    });
+    env.BUCKET = { get };
+
+    const res = await app.request(
+      `http://localhost/api/papers/paper-1/files/file-1/${endpoint}`,
+      { method: "GET" },
+      env as any,
+    );
+
+    expect(res.status).toBe(200);
+    expect(get).toHaveBeenCalledWith("papers/file-1");
+    expect(res.headers.get("Content-Disposition")).toBe(`${disposition}; filename="${encodeURIComponent(filename)}"`);
+    expect(res.headers.get("Content-Type")).toBe(
+      contentType ?? (endpoint === "stream" ? "application/pdf" : "application/octet-stream"),
+    );
+    expect(res.headers.get("Content-Length")).toBe(String(payload.byteLength));
+    expect(res.headers.get("Cache-Control")).toBe(
+      endpoint === "stream" ? "public, max-age=300" : "public, max-age=3600",
+    );
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(payload);
+  });
+
   it("GET /api/papers/:id/files/:fileId/stream returns 404 if file is not in R2", async () => {
     const { makeQuery } = await import("../../test/helpers");
     mockDb.select = vi
