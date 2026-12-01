@@ -2347,4 +2347,87 @@ describe("orgs routes", () => {
         expect(res.status).toBe(200);
     });
   });
+  it.each([
+    ["POST", "/", []], ["PATCH", "/lab", []], ["POST", "/lab/members", []],
+    ["PATCH", "/lab/members/target", []], ["POST", "/lab/papers", []],
+    ["POST", "/", null], ["PATCH", "/lab", null], ["POST", "/lab/members", null],
+    ["PATCH", "/lab/members/target", null], ["POST", "/lab/papers", null],
+    ["POST", "/", "malformed"], ["PATCH", "/lab", "malformed"], ["POST", "/lab/members", "malformed"],
+    ["PATCH", "/lab/members/target", "malformed"], ["POST", "/lab/papers", "malformed"],
+  ])("rejects malformed payloads before writing: %s %s (%s)", async (method, path, body) => {
+    queueSelectResponses([{ getResult: { id: "org", slug: "lab" } }, { getResult: { role: "owner" } }]);
+    const token = await createTestJWT({ sub: "owner" });
+    const app = await createTestApp();
+    const res = await app.request(`http://localhost/api/orgs${path === "/" ? "" : path}`, {
+      method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: body === "malformed" ? "{" : JSON.stringify(body),
+    }, createTestEnv() as any);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Invalid JSON body" });
+    expect(mockDb.insert).not.toHaveBeenCalled();
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it.each(["PATCH", "DELETE"])("rejects oversized member identifiers for %s", async (method) => {
+    const token = await createTestJWT({ sub: "owner" });
+    const res = await (await createTestApp()).request(`http://localhost/api/orgs/lab/members/${"x".repeat(129)}`, {
+      method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: method === "PATCH" ? '{"role":"member"}' : undefined,
+    }, createTestEnv() as any);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "userId must be 128 characters or less" });
+    expect(mockDb.delete).not.toHaveBeenCalled();
+    expect(mockDb.update).not.toHaveBeenCalled();
+  });
+
+  it.each(["page=0", "page=Infinity", "year=1899", "year=2101", "year=1", "venue=" + "x".repeat(101), "category=invalid"])("rejects invalid organization paper filters: %s", async (query) => {
+    queueSelectResponses([{ getResult: { id: "org", slug: "lab" } }]);
+    const res = await (await createTestApp()).request(`http://localhost/api/orgs/lab/papers?${query}`, {}, createTestEnv() as any);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: expect.any(String) });
+  });
+
+  it.each(["member", "admin", "owner"])("owner can remove an existing %s", async (role) => {
+    queueSelectResponses([{ getResult: { id: "org" } }, { getResult: { role: "owner" } }, { getResult: { role } }]);
+    const token = await createTestJWT({ sub: "owner" });
+    const res = await (await createTestApp()).request("http://localhost/api/orgs/lab/members/target", {
+      method: "DELETE", headers: { Authorization: `Bearer ${token}` },
+    }, createTestEnv() as any);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(mockDb.delete).toHaveBeenCalledOnce();
+  });
+
+  it("promotes a member to admin", async () => {
+    queueSelectResponses([{ getResult: { id: "org" } }, { getResult: { role: "owner" } }, { getResult: { role: "member" } }]);
+    const token = await createTestJWT({ sub: "owner" });
+    const res = await (await createTestApp()).request("http://localhost/api/orgs/lab/members/target", {
+      method: "PATCH", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: '{"role":"admin"}',
+    }, createTestEnv() as any);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(mockDb.update).toHaveBeenCalledOnce();
+  });
+
+  it.each(["admin", "member", null])("adds an existing user with role %s", async (role) => {
+    queueSelectResponses([{ getResult: { id: "org" } }, { getResult: { role: "owner" } }, { getResult: { id: "target" } }, { getResult: null }]);
+    const token = await createTestJWT({ sub: "owner" });
+    const res = await (await createTestApp()).request("http://localhost/api/orgs/lab/members", {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ userId: " target ", role }),
+    }, createTestEnv() as any);
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(mockDb.insert).toHaveBeenCalledOnce();
+  });
+
+  it.each(["UNIQUE constraint", "unique constraint"])("converts a concurrent duplicate association (%s) into 409", async (message) => {
+    queueSelectResponses([{ getResult: { id: "org" } }, { getResult: { id: "paper" } }, { getResult: { role: "owner" } }, { getResult: null }, { getResult: null }]);
+    mockDb.insert = vi.fn(() => ({ values: vi.fn().mockRejectedValue(new Error(message)) }));
+    const token = await createTestJWT({ sub: "owner" });
+    const res = await (await createTestApp()).request("http://localhost/api/orgs/lab/papers", {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: '{"paperId":"paper"}',
+    }, createTestEnv() as any);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "Paper is already associated with this org" });
+  });
+
 });

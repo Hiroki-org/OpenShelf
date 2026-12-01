@@ -781,4 +781,96 @@ describe("PaperDetailClient", () => {
       await screen.findByText("成果物の取得に失敗しました"),
     ).toBeInTheDocument();
   });
+  function setupFailureFixture(override: (url: string, init?: RequestInit) => Response | Promise<Response> | undefined, author = true) {
+    vi.mocked(apiFetch).mockImplementation(async (input, init) => {
+      const url = String(input);
+      const custom = override(url, init);
+      if (custom !== undefined) return custom;
+      if (url === "/api/papers/coverage") return jsonResponse({
+        paper: { id: "coverage", title: "Coverage Paper", visibility: "public", showViewCount: false,
+          abstract: null, description: null, descriptionUpdatedAt: null, year: null, venue: null, externalUrl: "invalid-url", tags: null,
+          createdAt: "2026-01-01", updatedAt: "2026-01-01" },
+        authors: author ? [{ userId: "author-1", role: "uploader", name: "Alice", displayName: null, avatarUrl: null }] : [],
+        files: [{ id: "asset", filename: "data.zip", fileType: "supplementary", sizeBytes: 3 * 1024 * 1024, mimeType: null, downloadUrl: "/download" }],
+      });
+      if (url.includes("/stats?")) return jsonResponse({ total: { views: 0, downloads: 0, previews: 0 }, daily: [], days: 30 });
+      if (url.endsWith("/invites")) return jsonResponse({ invites: [] });
+      if (url.endsWith("/track")) return new Response(null, { status: 204 });
+      return jsonResponse({ users: [] });
+    });
+  }
+
+  it.each([401, 403, 500, "network"])("reports download failure %s and does not create a blob URL", async (status) => {
+    setupFailureFixture(url => {
+      if (url !== "/download") return;
+      if (status === "network") return Promise.reject(new Error("offline"));
+      return new Response(null, { status: Number(status) });
+    }, false);
+    render(<PaperDetailClient paperId="coverage" siteBase="http://localhost" />);
+    fireEvent.click(await screen.findByRole("button", { name: "data.zipをダウンロード" }));
+    const expected = status === 401 ? "ログインが必要です" : status === 403 ? "このファイルをダウンロードする権限がありません" : status === "network" ? "ダウンロード中にエラーが発生しました" : "ダウンロードに失敗しました";
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expected));
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: /正式版はこちら/ })).not.toBeInTheDocument();
+    expect(screen.getByText("3.0 MB")).toBeInTheDocument();
+  });
+
+  it.each(["http", "network"])("shows stats errors and keeps the paper visible: %s", async (failure) => {
+    setupFailureFixture(url => {
+      if (!url.includes("/stats?")) return;
+      return failure === "http" ? new Response(null, { status: 500 }) : Promise.reject(new Error("offline"));
+    });
+    render(<PaperDetailClient paperId="coverage" siteBase="http://localhost" />);
+    expect(await screen.findByText("統計情報の取得に失敗しました")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Coverage Paper" })).toBeInTheDocument();
+  });
+
+  it.each(["http", "network", "missing-message"])("reports invite failures and leaves the dialog available: %s", async (failure) => {
+    setupFailureFixture((url, init) => {
+      if (url.includes("/users/search")) return jsonResponse({ users: [{ id: "bob", name: "Bob", displayName: null, avatarUrl: null }] });
+      if (url.endsWith("/invites") && init?.method === "POST") {
+        if (failure === "network") return Promise.reject(new Error("offline"));
+        return jsonResponse(failure === "http" ? { error: "Already invited" } : {}, 409);
+      }
+    });
+    render(<PaperDetailClient paperId="coverage" siteBase="http://localhost" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Coverage Paperに共著者を招待" }));
+    const search = screen.getByPlaceholderText("ユーザー名で検索...");
+    fireEvent.change(search, { target: { value: "b" } });
+    expect(apiFetch).not.toHaveBeenCalledWith("/api/users/search?q=b");
+    fireEvent.change(search, { target: { value: "bo" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Bobを共著者として招待" }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(failure === "network" ? "ネットワークエラーが発生しました" : failure === "http" ? "Already invited" : "招待に失敗しました"));
+    expect(screen.getByRole("button", { name: "Bobを共著者として招待" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+    expect(screen.queryByPlaceholderText("ユーザー名で検索...")).not.toBeInTheDocument();
+  });
+
+  it.each(["http", "network"])("clears prior search results after %s failure", async (failure) => {
+    setupFailureFixture(url => {
+      if (url.endsWith("/invites")) return Promise.reject(new Error("offline"));
+      if (url.endsWith("q=bo")) return jsonResponse({ users: [{ id: "bob", name: "Bob", displayName: null, avatarUrl: null }] });
+      if (url.endsWith("q=other")) return failure === "http" ? new Response(null, { status: 503 }) : Promise.reject(new Error("offline"));
+    });
+    render(<PaperDetailClient paperId="coverage" siteBase="http://localhost" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Coverage Paperに共著者を招待" }));
+    const search = screen.getByPlaceholderText("ユーザー名で検索...");
+    fireEvent.change(search, { target: { value: "bo" } });
+    await screen.findByRole("button", { name: "Bobを共著者として招待" });
+    fireEvent.change(search, { target: { value: "other" } });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Bobを共著者として招待" })).not.toBeInTheDocument());
+  });
+
+  it("uses sendBeacon for public analytics and does not send duplicate views on rerender", async () => {
+    const sendBeacon = vi.fn(() => true);
+    vi.stubGlobal("navigator", { sendBeacon });
+    setupFailureFixture(() => undefined, false);
+    const { rerender } = render(<PaperDetailClient paperId="coverage" siteBase="http://localhost" />);
+    await screen.findByRole("heading", { name: "Coverage Paper" });
+    await waitFor(() => expect(sendBeacon).toHaveBeenCalledOnce());
+    expect(sendBeacon).toHaveBeenCalledWith(expect.stringContaining("/api/papers/coverage/track"), expect.any(Blob));
+    rerender(<PaperDetailClient paperId="coverage" siteBase="http://localhost" />);
+    expect(sendBeacon).toHaveBeenCalledOnce();
+  });
+
 });

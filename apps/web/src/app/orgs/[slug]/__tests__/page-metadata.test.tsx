@@ -53,4 +53,26 @@ describe("orgs/[slug]/page metadata", () => {
     );
     expect(screen.getByText("org:lab")).toBeInTheDocument();
   });
+  it.each(["http", "network", "malformed"])("returns safe fallback metadata after %s failures", async (failure) => {
+    vi.resetModules();
+    vi.spyOn(global, "fetch").mockImplementation(async () => {
+      if (failure === "network") throw new Error("offline");
+      if (failure === "http") return new Response("unavailable", { status: 503 });
+      return new Response(failure === "malformed" ? "{" : JSON.stringify({ collections: [], org: null, user: null }));
+    });
+    const { generateMetadata } = await import("../page");
+    const metadata = await generateMetadata({ params: Promise.resolve({ slug: "lab" }) });
+    expect(metadata.title).toBe('組織詳細 | OpenShelf');
+    expect(metadata.openGraph?.title).toBe('組織詳細 | OpenShelf');
+    expect(metadata.twitter).toMatchObject({ card: "summary_large_image" });
+    expect(metadata.alternates).toBeUndefined();
+  });
+
+  it("does not fetch metadata for unsafe identifiers", async () => {
+    const fetchMock = vi.spyOn(global, "fetch");
+    const { generateMetadata } = await import("../page");
+    expect((await generateMetadata({ params: { ...{ slug: "lab" }, slug: "../bad" } })).title).toBe("OpenShelf");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
 });
