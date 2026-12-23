@@ -1,7 +1,7 @@
 name: Enforce Staging Flow
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, reopened, edited, synchronize]
   workflow_dispatch:
@@ -28,5 +28,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          COMMENT_ON_CHANGE: ${{ github.event_name == 'pull_request_target' && '1' || '0' }}
+          COMMENT_ON_CHANGE: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: bash .github/scripts/enforce-staging-flow.sh
