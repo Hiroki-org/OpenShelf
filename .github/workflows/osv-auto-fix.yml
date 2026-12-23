@@ -7,6 +7,11 @@ on:
       - completed
     branches:
       - main
+  workflow_dispatch:
+
+concurrency:
+  group: osv-auto-fix
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -14,13 +19,13 @@ permissions:
 
 jobs:
   auto-fix:
-    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'failure' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
+      - name: Checkout staging
         uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: staging
           fetch-depth: 0
 
       - name: Setup Node.js
@@ -30,17 +35,48 @@ jobs:
           cache: 'npm'
 
       - name: Fix NPM vulnerabilities
+        id: audit_fix
         run: |
-          npm install --ignore-scripts
-          npm audit fix
+          set +e
+          npm audit fix --package-lock-only --ignore-scripts
+          AUDIT_FIX_EXIT=$?
+          npm audit --json > /tmp/npm-audit.json
+          AUDIT_JSON_EXIT=$?
+          set -e
 
-          # Run audit fix for apps/web if present
-          if [ -d "apps/web" ]; then
-            npm --prefix apps/web install --ignore-scripts
-            npm --prefix apps/web audit fix
+          echo "npm audit fix exited with status ${AUDIT_FIX_EXIT} (audit json exit: ${AUDIT_JSON_EXIT})"
+
+          if ! jq -e 'type == "object" and (.error == null) and (.metadata.vulnerabilities | type == "object")' /tmp/npm-audit.json >/dev/null 2>&1; then
+            echo "::error::Failed to retrieve a valid npm audit report (network, registry, or configuration error)."
+            cat /tmp/npm-audit.json || true
+            exit 1
+          fi
+
+          if git diff --quiet -- package.json package-lock.json apps/*/package.json; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            TOTAL_VULNS=$(jq -r '.metadata.vulnerabilities.total // 0' /tmp/npm-audit.json)
+            if [ "${TOTAL_VULNS}" -eq 0 ]; then
+              echo "No npm vulnerabilities found on staging."
+            else
+              echo "::warning::No automatic npm audit fixes could be applied (${TOTAL_VULNS} vulnerabilities remain; manual overrides or major updates may be required)."
+              {
+                echo "### OSV Auto Fix Summary"
+                echo ""
+                echo "No automatic fixes could be applied by \`npm audit fix\` (${TOTAL_VULNS} vulnerabilities remain)."
+                echo "Remaining vulnerabilities likely require updating \`overrides\` or a major version bump manually."
+                echo ""
+                echo '```text'
+                npm audit || true
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            npm ci --ignore-scripts
           fi
 
       - name: Ensure PR token is configured
+        if: steps.audit_fix.outputs.has_changes == 'true'
         env:
           OSV_AUTO_FIX_TOKEN: ${{ secrets.OSV_AUTO_FIX_TOKEN }}
           SYNC_PR_TOKEN: ${{ secrets.SYNC_PR_TOKEN }}
@@ -51,6 +87,7 @@ jobs:
           fi
 
       - name: Create Pull Request
+        if: steps.audit_fix.outputs.has_changes == 'true'
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ secrets.OSV_AUTO_FIX_TOKEN || secrets.SYNC_PR_TOKEN }}
@@ -61,5 +98,5 @@ jobs:
 
             This PR was created automatically because the `OSV-Scanner` workflow failed on the `main` branch.
           branch: "security/auto-fix-osv-vulnerabilities"
-          base: main
+          base: staging
           delete-branch: true
