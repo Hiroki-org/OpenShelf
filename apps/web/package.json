@@ -15,7 +15,7 @@
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.1",
-    "next": "^16.4.6",
+    "next": "^16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "^10.1.0",
@@ -30,7 +30,7 @@
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.0",
-    "@types/node": "^20",
+    "@types/node": "^26",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19",
     "babel-plugin-react-compiler": "1.0.0",
@@ -43,7 +43,7 @@
     "vitest": "^5.1.2"
   },
   "optionalDependencies": {
-    "sharp": "0.35.5"
+    "sharp": "0.35.6"
   },
   "overrides": {
     "brace-expansion": "5.0.12",
@@ -51,7 +51,7 @@
       "postcss": "8.5.23"
     },
     "postcss": "$postcss",
-    "sharp": "0.35.5",
+    "sharp": "0.35.6",
     "ws": "8.20.1"
   },
   "license": "MIT"
