@@ -32,16 +32,21 @@ testAuth.post("/test-token", async (c) => {
 
     let body: { sub: string; githubId: string; name: string };
     try {
-        const raw = await c.req.json();
+        const raw = await c.req.json<Record<string, unknown>>();
         if (
             !raw ||
+            typeof raw !== "object" ||
             typeof raw.sub !== "string" ||
             typeof raw.githubId !== "string" ||
             typeof raw.name !== "string"
         ) {
             return c.json({ error: "Invalid request body" }, 400);
         }
-        body = raw;
+        body = {
+            sub: raw.sub,
+            githubId: raw.githubId,
+            name: raw.name,
+        };
     } catch {
         return c.json({ error: "Invalid JSON" }, 400);
     }
@@ -101,7 +106,14 @@ testAuth.post("/test-org", async (c) => {
 
     let body: { userId?: string; orgId?: string };
     try {
-        body = await c.req.json();
+        const raw = await c.req.json<Record<string, unknown>>();
+        body =
+            raw && typeof raw === "object"
+                ? {
+                      userId: typeof raw.userId === "string" ? raw.userId : undefined,
+                      orgId: typeof raw.orgId === "string" ? raw.orgId : undefined,
+                  }
+                : {};
     } catch {
         return c.json({ error: "Invalid JSON" }, 400);
     }
