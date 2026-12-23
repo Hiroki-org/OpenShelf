@@ -39,24 +39,37 @@ jobs:
         run: |
           set +e
           npm audit fix --package-lock-only --ignore-scripts
-          AUDIT_EXIT=$?
+          AUDIT_FIX_EXIT=$?
+          npm audit --json > /tmp/npm-audit.json
+          AUDIT_JSON_EXIT=$?
           set -e
 
-          echo "npm audit fix exited with status ${AUDIT_EXIT}"
+          echo "npm audit fix exited with status ${AUDIT_FIX_EXIT} (audit json exit: ${AUDIT_JSON_EXIT})"
+
+          if ! jq -e 'type == "object" and (.error == null) and (.metadata.vulnerabilities | type == "object")' /tmp/npm-audit.json >/dev/null 2>&1; then
+            echo "::error::Failed to retrieve a valid npm audit report (network, registry, or configuration error)."
+            cat /tmp/npm-audit.json || true
+            exit 1
+          fi
 
           if git diff --quiet -- package.json package-lock.json apps/*/package.json; then
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::No automatic npm audit fixes could be applied (remaining vulnerabilities may require updating overrides or major versions manually)."
-            {
-              echo "### OSV Auto Fix Summary"
-              echo ""
-              echo "No automatic fixes could be applied by \`npm audit fix\`."
-              echo "Remaining vulnerabilities (if any) likely require updating \`overrides\` or a major version bump manually."
-              echo ""
-              echo '```text'
-              npm audit || true
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
+            TOTAL_VULNS=$(jq -r '.metadata.vulnerabilities.total // 0' /tmp/npm-audit.json)
+            if [ "${TOTAL_VULNS}" -eq 0 ]; then
+              echo "No npm vulnerabilities found on staging."
+            else
+              echo "::warning::No automatic npm audit fixes could be applied (${TOTAL_VULNS} vulnerabilities remain; manual overrides or major updates may be required)."
+              {
+                echo "### OSV Auto Fix Summary"
+                echo ""
+                echo "No automatic fixes could be applied by \`npm audit fix\` (${TOTAL_VULNS} vulnerabilities remain)."
+                echo "Remaining vulnerabilities likely require updating \`overrides\` or a major version bump manually."
+                echo ""
+                echo '```text'
+                npm audit || true
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             echo "has_changes=true" >> "$GITHUB_OUTPUT"
             npm ci --ignore-scripts
