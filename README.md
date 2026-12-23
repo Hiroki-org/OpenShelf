@@ -171,7 +171,7 @@ OpenShelf API は staging / production の 2 環境で運用します。
 7. マージ → production に自動デプロイ
 
 > [!NOTE]
-> `main` 宛てに PR を作成した場合、source が `staging` でなければ `staging` に自動で retarget されます（`pull_request_target` の `opened` / `reopened` / `edited` で適用）。
+> `main` 宛てに PR を作成した場合、source が `staging` でなければ `staging` に自動で retarget されます（`pull_request` の `opened` / `reopened` / `edited` / `synchronize`、および定期実行で適用）。
 > `main` への push 後は、`main` → `staging` の同期 PR を自動で作成または再利用します。
 > `staging` の検証後は `npm run pr:promote` を実行すると、`staging` → `main` の promotion PR を作成または更新し、description に含まれる PR 一覧も自動生成します。事前確認だけ行いたい場合は `DRY_RUN=1 npm run pr:promote` を使ってください。
 
