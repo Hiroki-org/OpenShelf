@@ -9,6 +9,11 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
+    ignore:
+      # typescript 7.x is blocked by typescript-eslint and eslint-config-next peerDependencies (<6.1.0)
+      - dependency-name: "typescript"
+        update-types:
+          - "version-update:semver-major"
     groups:
       npm-production-minor-patch:
         dependency-type: "production"
